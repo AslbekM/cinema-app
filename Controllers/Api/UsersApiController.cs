@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using tickets.Data;
 using tickets.Models;
+using tickets.Services;
 
 namespace tickets.Controllers.Api
 {
@@ -75,30 +76,24 @@ namespace tickets.Controllers.Api
                 }
             }
 
-            user.FirstName = req.FirstName;
-            user.LastName = req.LastName;
-            user.Email = req.Email;
-            user.UserName = req.Nickname;
-            user.PhoneNumber = req.PhoneNumber;
+            var update = await AccountFields.ApplyAsync(
+                _userManager, user, req.FirstName, req.LastName, req.Email, req.Nickname, req.PhoneNumber);
 
-            try
-            {
-                await _db.SaveChangesAsync();
-                return Ok(new
-                {
-                    id = user.Id,
-                    firstName = user.FirstName,
-                    lastName = user.LastName,
-                    email = user.Email,
-                    nickname = user.UserName,
-                    phoneNumber = user.PhoneNumber,
-                    rowVersion = user.RowVersion != null ? Convert.ToBase64String(user.RowVersion) : null
-                });
-            }
-            catch (DbUpdateConcurrencyException)
-            {
+            if (update.IsConcurrencyConflict)
                 return Conflict(new[] { "User was changed by another admin. Please reload and try again." });
-            }
+            if (!update.Succeeded)
+                return BadRequest(update.Errors);
+
+            return Ok(new
+            {
+                id = user.Id,
+                firstName = user.FirstName,
+                lastName = user.LastName,
+                email = user.Email,
+                nickname = user.UserName,
+                phoneNumber = user.PhoneNumber,
+                rowVersion = user.RowVersion != null ? Convert.ToBase64String(user.RowVersion) : null
+            });
         }
 
         [HttpPatch("{id}/password")]

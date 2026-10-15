@@ -88,20 +88,11 @@ namespace tickets.Controllers.Api
                 }
             }
 
-            user.FirstName = req.FirstName;
-            user.LastName = req.LastName;
-            user.Email = req.Email;
-            user.UserName = req.Nickname;
-            user.PhoneNumber = req.PhoneNumber;
+            var update = await AccountFields.ApplyAsync(
+                _userManager, user, req.FirstName, req.LastName, req.Email, req.Nickname, req.PhoneNumber);
 
-            try
-            {
-                await _db.SaveChangesAsync();
-            }
-            catch (DbUpdateConcurrencyException)
-            {
-                return Conflict(new[] { "Profile was changed by another session. Please reload and try again." });
-            }
+            if (update.IsConcurrencyConflict) return Conflict(update.Errors);
+            if (!update.Succeeded) return BadRequest(update.Errors);
 
             if (!string.IsNullOrWhiteSpace(req.NewPassword))
             {

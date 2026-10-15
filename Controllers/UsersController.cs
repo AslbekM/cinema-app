@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using tickets.Data;
 using tickets.Models;
+using tickets.Services;
 using tickets.ViewModels;
 
 namespace tickets.Controllers
@@ -63,36 +64,32 @@ namespace tickets.Controllers
 
             _db.Entry(user).Property(nameof(AppUser.RowVersion)).OriginalValue = model.RowVersion;
 
-            user.FirstName = model.FirstName;
-            user.LastName = model.LastName;
-            user.Email = model.Email;
-            user.UserName = model.Nickname;
-            user.PhoneNumber = model.PhoneNumber;
+            var update = await AccountFields.ApplyAsync(
+                _userManager, user, model.FirstName, model.LastName, model.Email, model.Nickname, model.PhoneNumber);
 
-            try
-            {
-                await _db.SaveChangesAsync();
+            if (update.Succeeded)
                 return RedirectToAction(nameof(Index));
-            }
-            catch (DbUpdateConcurrencyException)
-            {
+
+            if (update.IsConcurrencyConflict)
                 ModelState.AddModelError("", "This user was changed by another admin. Reload the page and try again.");
+            else
+                foreach (var error in update.Errors)
+                    ModelState.AddModelError("", error);
 
-                var current = await _db.Users
-                    .AsNoTracking()
-                    .FirstOrDefaultAsync(u => u.Id == model.Id);
+            var current = await _db.Users
+                .AsNoTracking()
+                .FirstOrDefaultAsync(u => u.Id == model.Id);
 
-                if (current != null)
-                {
-                    model.FirstName = current.FirstName;
-                    model.LastName = current.LastName;
-                    model.Email = current.Email ?? "";
-                    model.Nickname = current.UserName ?? "";
-                    model.RowVersion = current.RowVersion;
-                }
-
-                return View(model);
+            if (current != null)
+            {
+                model.FirstName = current.FirstName;
+                model.LastName = current.LastName;
+                model.Email = current.Email ?? "";
+                model.Nickname = current.UserName ?? "";
+                model.RowVersion = current.RowVersion;
             }
+
+            return View(model);
         }
 
         [HttpGet]

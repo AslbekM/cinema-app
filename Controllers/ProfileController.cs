@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using tickets.Data;
 using tickets.Models;
+using tickets.Services;
 using tickets.ViewModels;
 
 namespace tickets.Controllers
@@ -65,19 +66,16 @@ namespace tickets.Controllers
 
             _db.Entry(user).Property(nameof(AppUser.RowVersion)).OriginalValue = model.RowVersion;
 
-            user.FirstName = model.FirstName;
-            user.LastName = model.LastName;
-            user.Email = model.Email;
-            user.UserName = model.Nickname;
-            user.PhoneNumber = model.PhoneNumber;
+            var update = await AccountFields.ApplyAsync(
+                _userManager, user, model.FirstName, model.LastName, model.Email, model.Nickname, model.PhoneNumber);
 
-            try
+            if (!update.Succeeded)
             {
-                await _db.SaveChangesAsync();
-            }
-            catch (DbUpdateConcurrencyException)
-            {
-                ModelState.AddModelError("", "Your profile was changed by another session/admin. Reload the page and try again.");
+                if (update.IsConcurrencyConflict)
+                    ModelState.AddModelError("", "Your profile was changed by another session/admin. Reload the page and try again.");
+                else
+                    foreach (var error in update.Errors)
+                        ModelState.AddModelError("", error);
 
                 var current = await _db.Users
                     .AsNoTracking()
