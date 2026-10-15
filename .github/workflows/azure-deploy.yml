@@ -24,24 +24,55 @@ jobs:
       - name: Run backend tests
         run: dotnet test tests/tickets.Tests/tickets.Tests.csproj --configuration Release
 
-      - name: Scan production NuGet dependencies (fail on High/Critical)
+      # Scans every project in the solution, not just the web app: the last
+      # High-severity package to slip through was a test-only dependency.
+      # Parses the JSON report rather than grepping the table, so an advisory
+      # URL containing the word "High" can't trip (or mask) the gate.
+      - name: Scan NuGet dependencies (fail on High/Critical)
         run: |
-          dotnet list tickets.csproj package --vulnerable --include-transitive > vuln.txt 2>&1 || true
-          cat vuln.txt
-          if grep -E "Critical|High" vuln.txt; then
-            echo "::error::High/Critical vulnerable NuGet packages found"; exit 1
-          fi
+          dotnet list tickets.sln package --vulnerable --include-transitive --format json > vuln.json
+          python3 - <<'PY'
+          import json, sys
+          report = json.load(open('vuln.json'))
+          blocking, other = [], []
+          for project in report.get('projects', []):
+              name = project.get('path', '?')
+              for framework in project.get('frameworks') or []:
+                  for kind in ('topLevelPackages', 'transitivePackages'):
+                      for package in framework.get(kind) or []:
+                          for vuln in package.get('vulnerabilities') or []:
+                              severity = (vuln.get('severity') or '').lower()
+                              row = f"{severity:8} {package['id']} {package.get('resolvedVersion','')} ({name}) {vuln.get('advisoryurl','')}"
+                              (blocking if severity in ('high', 'critical') else other).append(row)
+          for row in blocking + other:
+              print(row)
+          if blocking:
+              print(f"::error::{len(blocking)} High/Critical vulnerable NuGet package(s) found")
+              sys.exit(1)
+          if not other:
+              print('No vulnerable NuGet packages.')
+          PY
 
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
 
       - name: Audit production npm dependencies
         working-directory: ClientApp
         run: |
           npm ci
-          npm audit --omit=dev --audit-level=high
+          # Moderate and up blocks: the open-redirect advisory that shipped in
+          # the router for months was only ever reported as moderate.
+          npm audit --omit=dev --audit-level=moderate
+
+      # Dev-tooling advisories (dev server, bundler) don't ship to users, so
+      # they're reported rather than gated — they still matter to whoever runs
+      # `npm run dev` locally.
+      - name: Audit dev npm dependencies (report only)
+        working-directory: ClientApp
+        continue-on-error: true
+        run: npm audit --audit-level=moderate
 
   build-and-deploy:
     needs: test
@@ -58,7 +89,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
 
       - name: Build React frontend
         working-directory: ClientApp
