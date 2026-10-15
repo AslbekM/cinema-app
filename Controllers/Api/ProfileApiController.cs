@@ -37,9 +37,10 @@ namespace tickets.Controllers.Api
 
             await _audit.LogAsync("DeleteAccount", $"User {user.UserName} deleted their own account");
 
-            // Remove the user's reservations first (FK is Restrict).
-            var mine = _db.Reservations.Where(r => r.AppUserId == user.Id);
-            _db.Reservations.RemoveRange(mine);
+            // Remove the user's reservations first (FK is Restrict). Seat holds
+            // have no FK at all, so nothing would clean them up otherwise.
+            _db.Reservations.RemoveRange(_db.Reservations.Where(r => r.AppUserId == user.Id));
+            _db.SeatHolds.RemoveRange(_db.SeatHolds.Where(h => h.AppUserId == user.Id));
             await _db.SaveChangesAsync();
 
             await _signInManager.SignOutAsync();

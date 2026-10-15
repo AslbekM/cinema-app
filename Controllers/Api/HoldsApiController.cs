@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using tickets.Data;
 using tickets.Models;
+using tickets.Services;
 
 namespace tickets.Controllers.Api
 {
@@ -35,13 +36,7 @@ namespace tickets.Controllers.Api
                 h.ExpiresAt < now || (h.AppUserId == userId && h.ScreeningId == req.ScreeningId)));
             await _db.SaveChangesAsync();
 
-            var reserved = await _db.Reservations
-                .Where(r => r.ScreeningId == req.ScreeningId)
-                .Select(r => r.SeatId).ToListAsync();
-            var heldByOthers = await _db.SeatHolds
-                .Where(h => h.ScreeningId == req.ScreeningId && h.ExpiresAt > now)
-                .Select(h => h.SeatId).ToListAsync();
-            var unavailable = reserved.Concat(heldByOthers).ToHashSet();
+            var unavailable = await SeatAvailability.UnavailableSeatIdsAsync(_db, req.ScreeningId, userId, now);
 
             var conflicts = req.SeatIds.Where(s => unavailable.Contains(s)).ToList();
             if (conflicts.Count > 0)

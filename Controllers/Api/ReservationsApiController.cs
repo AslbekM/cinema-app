@@ -69,12 +69,25 @@ namespace tickets.Controllers.Api
             var seatValid = await _db.Seats.AnyAsync(s => s.Id == req.SeatId && s.CinemaId == screening.CinemaId);
             if (!seatValid) return BadRequest(new[] { "Invalid seat for this screening." });
 
+            // Respect another user's checkout hold. Without this the hold timer
+            // protects nothing: a seat somebody is paying for could be booked
+            // out from under them.
+            var nowUtc = DateTime.UtcNow;
+            var unavailable = await SeatAvailability.UnavailableSeatIdsAsync(_db, req.ScreeningId, userId, nowUtc);
+            if (unavailable.Contains(req.SeatId))
+                return Conflict(new[] { "This seat was just taken by another user." });
+
             _db.Reservations.Add(new Reservation
             {
                 ScreeningId = req.ScreeningId,
                 AppUserId = userId,
                 SeatId = req.SeatId
             });
+
+            // The caller's own hold has done its job — drop it now rather than
+            // leaving the seat double-counted until it expires.
+            _db.SeatHolds.RemoveRange(_db.SeatHolds.Where(h =>
+                h.AppUserId == userId && h.ScreeningId == req.ScreeningId && h.SeatId == req.SeatId));
 
             try
             {
